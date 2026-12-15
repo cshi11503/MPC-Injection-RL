@@ -1,0 +1,10 @@
+{
+  "run_name": "sac_rho0_random_fixedends_cudagraph_seed0",
+  "rho": 0.0,
+  "seed": 0,
+  "total_steps": 5000000,
+  "episodes": 102719,
+  "steps_to_success_threshold": 275000,
+  "success_threshold": 0.8,
+  "wall_time_min": 99.46491363843282
+}

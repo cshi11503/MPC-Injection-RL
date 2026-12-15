@@ -1,0 +1,31 @@
+100/2500 episodes | {'goal': 100} | 71s
+  seed 1000197: collision
+200/2500 episodes | {'goal': 199, 'collision': 1} | 131s
+300/2500 episodes | {'goal': 299, 'collision': 1} | 191s
+400/2500 episodes | {'goal': 399, 'collision': 1} | 250s
+500/2500 episodes | {'goal': 499, 'collision': 1} | 310s
+600/2500 episodes | {'goal': 599, 'collision': 1} | 373s
+700/2500 episodes | {'goal': 699, 'collision': 1} | 432s
+800/2500 episodes | {'goal': 799, 'collision': 1} | 492s
+900/2500 episodes | {'goal': 899, 'collision': 1} | 552s
+1000/2500 episodes | {'goal': 999, 'collision': 1} | 613s
+1100/2500 episodes | {'goal': 1099, 'collision': 1} | 674s
+1200/2500 episodes | {'goal': 1199, 'collision': 1} | 735s
+1300/2500 episodes | {'goal': 1299, 'collision': 1} | 795s
+1400/2500 episodes | {'goal': 1399, 'collision': 1} | 856s
+1500/2500 episodes | {'goal': 1499, 'collision': 1} | 917s
+  seed 1001604: collision
+1600/2500 episodes | {'goal': 1598, 'collision': 2} | 977s
+1700/2500 episodes | {'goal': 1698, 'collision': 2} | 1037s
+1800/2500 episodes | {'goal': 1798, 'collision': 2} | 1097s
+1900/2500 episodes | {'goal': 1898, 'collision': 2} | 1156s
+2000/2500 episodes | {'goal': 1998, 'collision': 2} | 1219s
+2100/2500 episodes | {'goal': 2098, 'collision': 2} | 1279s
+2200/2500 episodes | {'goal': 2198, 'collision': 2} | 1338s
+2300/2500 episodes | {'goal': 2298, 'collision': 2} | 1387s
+2400/2500 episodes | {'goal': 2398, 'collision': 2} | 1439s
+2500/2500 episodes | {'goal': 2498, 'collision': 2} | 1486s
+
+MPC on 2500 random layouts: collision 2 (0.1%), goal 2498 (99.9%)
+successful episodes: return 17.01 +- 1.09, steps 49.9
+saved 124713 transitions -> data/mpc_dataset_randends.npz (1486s)

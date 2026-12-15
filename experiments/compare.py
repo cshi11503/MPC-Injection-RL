@@ -2,6 +2,8 @@
 Head-to-head comparison on the SAME fresh random layouts (deterministic policies):
 
     python -m experiments.compare                       # top-5 of the rho=0.5 run, rho=0 SAC, MPC
+    python -m experiments.compare --runs results/runs/sac_rho{0,0.25,0.5,0.75}_random_seed0 \
+        --out results/comparison/compare_randends.npz   # best.pt + final.pt of each run, MPC
 
 Policies run on --episodes layouts; the MPC (slow: ~9 s / episode) on the first --mpc-episodes
 of them. Per-episode results are saved to --out, so paired statistics can be recomputed.
@@ -33,9 +35,9 @@ def _mpc(seed):
     return [event == "goal", event == "collision", ret, len(rows)]
 
 
-def _mpc_init(n_obstacles):
+def _mpc_init(n_obstacles, random_endpoints):
     from experiments import generate_mpc_data as g
-    g._init(n_obstacles)
+    g._init(n_obstacles, random_endpoints)
 
 
 def wilson(k, n, z=1.96):
@@ -70,14 +72,20 @@ def main():
     p.add_argument("--mpc-episodes", type=int, default=2_000)
     p.add_argument("--seed-base", type=int, default=50_000, help="disjoint from eval/val/test/MPC-data seeds")
     p.add_argument("--workers", type=int, default=os.cpu_count())
+    p.add_argument("--runs", nargs="+", default=None,
+                   help="run folders to compare (best.pt + final.pt each) instead of the default rho=0.5 / rho=0 set")
     p.add_argument("--out", default="results/comparison/compare.npz")
     args = p.parse_args()
 
-    cfg = json.load(open(f"{RHO5}/config.json"))
-    env_cfg, hidden = cfg["env"], cfg["args"]["hidden"]
-    assert env_cfg == json.load(open(f"{RHO0}/config.json"))["env"], "runs were trained on different tasks"
-    policies = {f"rho0.5 step {t['step']}": f"{RHO5}/{t['file']}" for t in json.load(open(f"{RHO5}/top5.json"))}
-    policies |= {"rho0 best.pt": f"{RHO0}/best.pt", "rho0 final.pt (5M)": f"{RHO0}/final.pt"}
+    runs = args.runs or [RHO5, RHO0]
+    cfgs = [json.load(open(f"{r}/config.json")) for r in runs]
+    env_cfg, hidden = cfgs[0]["env"], cfgs[0]["args"]["hidden"]
+    assert all(c["env"] == env_cfg for c in cfgs), "runs were trained on different tasks"
+    if args.runs:
+        policies = {f"rho{c['args']['rho']:g} {ck}": f"{r}/{ck}" for r, c in zip(runs, cfgs) for ck in ("best.pt", "final.pt")}
+    else:
+        policies = {f"rho0.5 step {t['step']}": f"{RHO5}/{t['file']}" for t in json.load(open(f"{RHO5}/top5.json"))}
+        policies |= {"rho0 best.pt": f"{RHO0}/best.pt", "rho0 final.pt (5M)": f"{RHO0}/final.pt"}
     seeds = list(range(args.seed_base, args.seed_base + args.episodes))
     chunks = [seeds[i:i + 250] for i in range(0, len(seeds), 250)]
 
@@ -89,13 +97,24 @@ def main():
         for name, path in policies.items():
             res[name] = np.concatenate(pool.map(_policy, [(path, env_cfg, hidden, c) for c in chunks]))
             print(row(name, res[name]), flush=True)
-    n_obs = len(env_cfg["obstacles"])
-    with ctx.Pool(args.workers, initializer=_mpc_init, initargs=(n_obs,)) as pool:
+    # random layouts: n_obstacles (env_cfg["obstacles"] is only the unused fixed-layout default)
+    n_obs = env_cfg["n_obstacles"] if env_cfg["layout"] == "random" else len(env_cfg["obstacles"])
+    with ctx.Pool(args.workers, initializer=_mpc_init, initargs=(n_obs, env_cfg["random_endpoints"])) as pool:
         res["MPC"] = np.array(pool.map(_mpc, seeds[:args.mpc_episodes], chunksize=4), dtype=float)
     print(row("MPC", res["MPC"]), flush=True)
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     np.savez(args.out, seeds=seeds, names=list(res), **{f"r{i}": r for i, r in enumerate(res.values())})
+
+    if args.runs:
+        base = next((n for n in res if n.startswith("rho0 ")), None)   # SAC without injection, if present
+        print()
+        for n in res:
+            if n != "MPC":
+                if base and not n.startswith("rho0 "):
+                    print(paired(res[n], res[base.replace("best", "final")], n, "rho0 final.pt"))
+                print(paired(res[n], res["MPC"], n, "MPC"))
+        return
 
     top = [n for n in res if n.startswith("rho0.5")]
     best = max(top, key=lambda n: (res[n][:, 0].mean(), res[n][:, 2].mean()))

@@ -3,6 +3,7 @@ Roll out the MPC on random layouts: verifies it solves them AND records the
 transitions as the MPC-Injection dataset (same .npz format as ReplayBuffer).
 
     python -m experiments.generate_mpc_data --episodes 2000 --out data/mpc_dataset.npz
+    python -m experiments.generate_mpc_data --random-endpoints --episodes 2500 --out data/mpc_dataset_randends.npz
 
 Every transition the MPC actually executed is kept (collisions included: they are
 real env transitions and SAC is off-policy). Episodes where the planner / QP raised
@@ -22,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _env = _mpc = None
 
 
-def _init(n_obstacles):
+def _init(n_obstacles, random_endpoints=False):
     global _env, _mpc
     import jax
     jax.config.update("jax_enable_x64", True)
@@ -32,8 +33,8 @@ def _init(n_obstacles):
     from controller.solvers import PDIPSolver
     from environment import NavigationEnv
 
-    # the task SAC trains on: random obstacles, fixed start (1,1) / goal (9,9)
-    _env = NavigationEnv(layout="random", n_obstacles=n_obstacles, random_endpoints=False)
+    # the task SAC trains on: random obstacles; start/goal fixed at (1,1)/(9,9) unless random_endpoints
+    _env = NavigationEnv(layout="random", n_obstacles=n_obstacles, random_endpoints=random_endpoints)
     L, v, a = _env.cfg.arena_size, _env.cfg.v_max, _env.cfg.a_max
     _mpc = MPC(OCPSolver(), PDIPSolver())
     _mpc.init_mpc(Q=jnp.diag(jnp.array([10.0, 10.0, 1.0, 1.0])), R=jnp.diag(jnp.array([0.1, 0.1])), N=10,
@@ -66,6 +67,7 @@ def main():
     p.add_argument("--episodes", type=int, default=2000)
     p.add_argument("--seed-base", type=int, default=1_000_000, help="layout seeds (disjoint from eval seeds)")
     p.add_argument("--n-obstacles", type=int, default=4)
+    p.add_argument("--random-endpoints", action="store_true", help="also sample start and goal per layout")
     p.add_argument("--workers", type=int, default=os.cpu_count())
     p.add_argument("--out", type=str, default="data/mpc_dataset.npz")
     args = p.parse_args()
@@ -76,7 +78,7 @@ def main():
                       JAX_PLATFORMS="cpu")
     t0 = time.time()
     events, returns, steps, rows = {}, [], [], []
-    with mp.get_context("spawn").Pool(args.workers, initializer=_init, initargs=(args.n_obstacles,)) as pool:
+    with mp.get_context("spawn").Pool(args.workers, initializer=_init, initargs=(args.n_obstacles, args.random_endpoints)) as pool:
         seeds = range(args.seed_base, args.seed_base + args.episodes)
         for i, (seed, event, ret, ep_rows) in enumerate(pool.imap_unordered(_episode, seeds), 1):
             key = "error" if event.startswith("error") else event

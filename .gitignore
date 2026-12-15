@@ -6,3 +6,6 @@ results/runs/
 
 # local Python environment
 .venv/
+
+# local W&B logs
+wandb/

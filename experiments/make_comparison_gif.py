@@ -1,8 +1,10 @@
 """
-Real-time GIF: SAC rho=0, SAC rho=0.5 and the MPC driving through the same 4 random layouts.
+Real-time GIF: SAC at rho = 0, 0.25, 0.5, 0.75 (best.pt of each run) and the MPC driving
+through the same 4 random layouts.
 
-    python -m experiments.make_comparison_gif                       # layouts 50000..50003
-    python -m experiments.make_comparison_gif --seeds 50010 50011 50012 50013
+    python -m experiments.make_comparison_gif                       # fixed start/goal, layouts 50000..50003
+    python -m experiments.make_comparison_gif --task randends --out results/comparison/navigation_randends.gif
+    python -m experiments.make_comparison_gif --task randends --seeds 50010 50011 50012 50013 --out ...
 
 One frame per env step at fps = 1 / dt, so the GIF plays in real time. Policies are
 deterministic. Layout seeds default to the first 4 of experiments/compare.py's test set.
@@ -13,6 +15,9 @@ import os
 import sys
 
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
+# the MPC's QPs are tiny: one XLA thread each, or several GIF jobs at once thrash the CPU
+os.environ.setdefault("XLA_FLAGS", "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import matplotlib
@@ -25,15 +30,7 @@ from matplotlib.patches import Circle
 
 from agents.sac import SAC
 from environment.navigation_env import NavConfig, NavigationEnv
-
-RUNS = "results/runs"
-RHO5_DIR, RHO0_DIR = f"{RUNS}/sac_rho0.5_random_fixedends_seed0", f"{RUNS}/sac_rho0_random_fixedends_cudagraph_seed0"
-# best checkpoints on the 10k-layout test in results/comparison/compare.txt
-CONTROLLERS = [  # (label, checkpoint or None for MPC, color)  -- Okabe-Ito palette
-    ("SAC ρ=0", f"{RHO0_DIR}/final.pt", "#0072B2"),
-    ("SAC ρ=0.5", f"{RHO5_DIR}/ckpt/step_02610000.pt", "#E69F00"),
-    ("MPC", None, "#CC79A7"),
-]
+from experiments.plot_rhos import COLORS, MPC_COLOR, TASKS
 
 
 def run_policy(path, env_cfg, hidden, seed):
@@ -55,6 +52,7 @@ def run_mpc(seed):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--task", choices=list(TASKS), default="fixedends")
     p.add_argument("--seeds", type=int, nargs=4, default=[50_000, 50_001, 50_002, 50_003])
     p.add_argument("--hold", type=float, default=2.0, help="seconds to hold the last frame")
     p.add_argument("--out", default="results/comparison/navigation_comparison.gif")
@@ -62,10 +60,15 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")   # labels contain "ρ"; Windows consoles default to cp1252
 
     torch.set_num_threads(1)
-    cfg = json.load(open(f"{RHO5_DIR}/config.json"))
+    runs = TASKS[args.task][0]
+    global CONTROLLERS   # (label, checkpoint or None for MPC, color)
+    CONTROLLERS = [(f"SAC ρ={rho:g}", f"{run}/best.pt", COLORS[rho]) for rho, run in runs.items()]
+    CONTROLLERS.append(("MPC", None, MPC_COLOR))
+    cfg = json.load(open(f"{runs[0.0]}/config.json"))
     env_cfg, hidden = cfg["env"], cfg["args"]["hidden"]
     from experiments import generate_mpc_data as g
-    g._init(len(env_cfg["obstacles"]) if env_cfg["layout"] == "fixed" else env_cfg["n_obstacles"])
+    g._init(len(env_cfg["obstacles"]) if env_cfg["layout"] == "fixed" else env_cfg["n_obstacles"],
+            env_cfg["random_endpoints"])
 
     # rollouts[i][j] = (trajectory, event) for layout i, controller j
     layouts, rollouts = [], []
@@ -87,7 +90,7 @@ def main():
     n_frames = n_steps + int(args.hold * fps)
     L, R = env_cfg["arena_size"], env_cfg["robot_radius"]
 
-    fig, axes = plt.subplots(2, 2, figsize=(9, 10.4))
+    fig, axes = plt.subplots(2, 2, figsize=(9, 11.6))
     fig.patch.set_facecolor("white")
     artists = []   # per panel: list of (trail line, robot patch, status text) per controller
     for ax, env, seed in zip(axes.ravel(), layouts, args.seeds):
@@ -107,16 +110,16 @@ def main():
             line, = ax.plot([], [], "-", color=color, lw=2, alpha=0.9, zorder=4)
             dot = Circle(env.start, max(R, 0.13), color=color, ec="black", lw=0.8, zorder=5)
             ax.add_patch(dot)
-            txt = ax.text(0.5, -0.025 - 0.06 * j, "", transform=ax.transAxes, fontsize=9, color=color,
+            txt = ax.text(0.5, -0.02 - 0.052 * j, "", transform=ax.transAxes, fontsize=9, color=color,
                           ha="center", va="top", fontweight="bold")
             panel.append((line, dot, txt))
         artists.append(panel)
 
     handles = [plt.Line2D([], [], color=c, lw=3, label=l) for l, _, c in CONTROLLERS]
-    fig.legend(handles=handles, loc="upper center", ncol=3, frameon=False, fontsize=11, bbox_to_anchor=(0.5, 0.975))
+    fig.legend(handles=handles, loc="upper center", ncol=len(CONTROLLERS), frameon=False, fontsize=10, bbox_to_anchor=(0.5, 0.975))
     clock = fig.text(0.5, 0.015, "", ha="center", fontsize=12, family="monospace")
     # manual spacing: tight_layout ignores the status lines drawn below each panel
-    fig.subplots_adjust(left=0.03, right=0.97, top=0.92, bottom=0.13, wspace=0.06, hspace=0.30)
+    fig.subplots_adjust(left=0.03, right=0.97, top=0.93, bottom=0.17, wspace=0.06, hspace=0.42)
 
     def draw(k):
         clock.set_text(f"t = {min(k, n_steps - 1) * dt:4.1f} s   (real time)")

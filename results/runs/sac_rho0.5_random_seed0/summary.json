@@ -1,0 +1,62 @@
+{
+  "run_name": "sac_rho0.5_random_seed0",
+  "rho": 0.5,
+  "seed": 0,
+  "total_steps": 5000000,
+  "episodes": 91109,
+  "steps_to_success_threshold": 465000,
+  "success_threshold": 0.8,
+  "wall_time_min": 109.89986755847931,
+  "top5": [
+    {
+      "file": "ckpt/step_01090000.pt",
+      "step": 1090000,
+      "test_success": 0.98,
+      "test_collision": 0.015,
+      "test_return": 16.571705571081168,
+      "test_steps_success": 52.8795918367347,
+      "val_success": 0.992,
+      "val_return": 16.877613945784212
+    },
+    {
+      "file": "ckpt/step_03235000.pt",
+      "step": 3235000,
+      "test_success": 0.9735,
+      "test_collision": 0.021,
+      "test_return": 16.45746383264985,
+      "test_steps_success": 48.516178736517716,
+      "val_success": 0.99,
+      "val_return": 16.867832305057824
+    },
+    {
+      "file": "ckpt/step_00925000.pt",
+      "step": 925000,
+      "test_success": 0.973,
+      "test_collision": 0.0205,
+      "test_return": 16.393602294252425,
+      "test_steps_success": 54.961459403905444,
+      "val_success": 0.986,
+      "val_return": 16.808296837961684
+    },
+    {
+      "file": "ckpt/step_03140000.pt",
+      "step": 3140000,
+      "test_success": 0.972,
+      "test_collision": 0.0215,
+      "test_return": 16.419573022311152,
+      "test_steps_success": 47.98508230452675,
+      "val_success": 0.99,
+      "val_return": 16.886063484359198
+    },
+    {
+      "file": "ckpt/step_03150000.pt",
+      "step": 3150000,
+      "test_success": 0.971,
+      "test_collision": 0.02,
+      "test_return": 16.452459126921493,
+      "test_steps_success": 47.92739443872296,
+      "val_success": 0.986,
+      "val_return": 16.79031795283966
+    }
+  ]
+}

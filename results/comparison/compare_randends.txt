@@ -1,0 +1,24 @@
+rho0 best.pt                 n=10000  success  96.39% [96.01%, 96.74%]  collision  2.41%  timeout  1.20%  return  16.38  steps(success)  42.7
+rho0 final.pt                n=10000  success  94.83% [94.38%, 95.25%]  collision  3.65%  timeout  1.52%  return  16.03  steps(success)  42.7
+rho0.25 best.pt              n=10000  success  98.18% [97.90%, 98.42%]  collision  1.56%  timeout  0.26%  return  16.64  steps(success)  48.1
+rho0.25 final.pt             n=10000  success  93.71% [93.22%, 94.17%]  collision  4.63%  timeout  1.66%  return  15.78  steps(success)  44.4
+rho0.5 best.pt               n=10000  success  98.37% [98.10%, 98.60%]  collision  0.95%  timeout  0.68%  return  16.69  steps(success)  52.9
+rho0.5 final.pt              n=10000  success  97.29% [96.95%, 97.59%]  collision  2.18%  timeout  0.53%  return  16.46  steps(success)  48.0
+rho0.75 best.pt              n=10000  success  98.60% [98.35%, 98.81%]  collision  1.18%  timeout  0.22%  return  16.74  steps(success)  48.7
+rho0.75 final.pt             n=10000  success  84.79% [84.07%, 85.48%]  collision  1.95%  timeout 13.26%  return  14.82  steps(success)  52.9
+MPC                          n=2000   success  99.85% [99.56%, 99.95%]  collision  0.15%  timeout -0.00%  return  16.97  steps(success)  50.1
+
+rho0 best.pt vs MPC (n=2000): only rho0 best.pt solves 3, only MPC solves 72, p=3.73e-18; steps where both succeed 42.7 vs 50.1
+rho0 final.pt vs MPC (n=2000): only rho0 final.pt solves 3, only MPC solves 114, p=3.21e-30; steps where both succeed 42.8 vs 50.0
+rho0.25 best.pt vs rho0 final.pt (n=10000): only rho0.25 best.pt solves 481, only rho0 final.pt solves 146, p=1.17e-42; steps where both succeed 48.0 vs 42.7
+rho0.25 best.pt vs MPC (n=2000): only rho0.25 best.pt solves 3, only MPC solves 37, p=1.95e-08; steps where both succeed 48.0 vs 50.1
+rho0.25 final.pt vs rho0 final.pt (n=10000): only rho0.25 final.pt solves 445, only rho0 final.pt solves 557, p=0.000448; steps where both succeed 44.3 vs 42.5
+rho0.25 final.pt vs MPC (n=2000): only rho0.25 final.pt solves 3, only MPC solves 132, p=1.88e-35; steps where both succeed 44.5 vs 50.0
+rho0.5 best.pt vs rho0 final.pt (n=10000): only rho0.5 best.pt solves 504, only rho0 final.pt solves 150, p=1.25e-45; steps where both succeed 52.7 vs 42.7
+rho0.5 best.pt vs MPC (n=2000): only rho0.5 best.pt solves 3, only MPC solves 29, p=2.56e-06; steps where both succeed 53.2 vs 50.1
+rho0.5 final.pt vs rho0 final.pt (n=10000): only rho0.5 final.pt solves 485, only rho0 final.pt solves 239, p=3.75e-20; steps where both succeed 47.8 vs 42.6
+rho0.5 final.pt vs MPC (n=2000): only rho0.5 final.pt solves 3, only MPC solves 66, p=1.86e-16; steps where both succeed 48.0 vs 50.0
+rho0.75 best.pt vs rho0 final.pt (n=10000): only rho0.75 best.pt solves 498, only rho0 final.pt solves 121, p=3.23e-55; steps where both succeed 48.6 vs 42.7
+rho0.75 best.pt vs MPC (n=2000): only rho0.75 best.pt solves 3, only MPC solves 37, p=1.95e-08; steps where both succeed 48.5 vs 50.1
+rho0.75 final.pt vs rho0 final.pt (n=10000): only rho0.75 final.pt solves 437, only rho0 final.pt solves 1441, p=8.64e-125; steps where both succeed 52.8 vs 42.7
+rho0.75 final.pt vs MPC (n=2000): only rho0.75 final.pt solves 1, only MPC solves 304, p=9.39e-90; steps where both succeed 52.7 vs 50.1
