@@ -1,0 +1,358 @@
+% IEEE Conference Template v1.1 (2026/11/02)
+% Requires ieeeconf.cls v1.1.
+
+% Document class:
+%   Default: \documentclass{ieeeconf}  % 10pt, cameraready
+%
+% Modes:
+%   singleanonymous  review mode (authors visible, line numbers)
+%   doubleanonymous  review mode (authors hidden, line numbers)
+%   cameraready      camera-ready mode (authors visible) (default)
+%
+% Font size:
+%   Use 10pt (default). Use 9pt only if allowed by the conference.
+%
+% Hyperlinks:
+%   Hyperlinks are enabled by default. Use nohyperlinks to disable them if they cause compatibility or submission issues.
+%
+% Example:
+%   \documentclass[doubleanonymous]{ieeeconf}
+%   \documentclass[9pt,singleanonymous]{ieeeconf}
+
+\documentclass[10pt]{ieeeconf}
+
+% Add packages here (several common packages are already included in the .sty file).
+% --------------------
+\usepackage{amsmath,amssymb,graphicx}
+\usepackage{bm} % for bold math symbols (incl. Greek letters) with \bm{}
+\usepackage{siunitx}
+\robustify\bfseries
+\usepackage{booktabs}
+\usepackage[capitalize,nameinlink]{cleveref}
+\crefname{equation}{}{}
+\Crefname{equation}{Equation}{Equations}
+
+% Add definitions here.
+% --------------------
+\newcommand{\RR}{\mathbb{R}}
+
+% Title
+\title{MPC-Injection for Sample-Efficient Reinforcement Learning in Robotic Navigation}
+
+% Authors:
+% Use \addauthor{Name}{affiliation ids}; affiliation ids must match those used in \addaffiliation.
+% Use \authorbreak to start a new line
+\addauthor{Casey Shi}{1}
+\addauthor{Antony Goldenberg}{1}
+% \authorbreak
+%\addauthor{Author C\thanks{An unnumbered footnote example.}}{3}
+%\addauthor{Author D}{1}
+
+% Affiliations:
+% Use \addaffiliation{id}{text} (displayed marker will be affiliation id)
+% (Advanced) \addaffiliation{id}{marker}{text} can override the displayed marker (e.g., $\dagger$, etc).
+% Use an empty marker as \addaffiliation{id}{}{text} to suppress the marker entirely.
+\addaffiliation{1}{Johns Hopkins University,  Baltimore, Maryland}
+%\addaffiliation{2}{Affiliation 2, Address of Affiliation 2}
+% Use \affiliationbreak to start a new line if needed
+\affiliationbreak
+
+
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Model-free reinforcement learning (RL) can learn fast, reactive navigation policies, but it needs many environment interactions and still collides occasionally. Model predictive control (MPC) plans collision-free trajectories reliably, but it must solve an optimization problem online at every step. We study \emph{MPC-Injection}, a simple way to combine the two: transitions recorded offline from an MPC expert are mixed into the training minibatches of Soft Actor-Critic (SAC). A fixed fraction $\rho$ of each minibatch comes from the MPC dataset and the rest from the agent's own replay buffer, while the SAC algorithm itself is unchanged. We evaluate the method on a 2-D double-integrator navigation task with four randomly placed circular obstacles, using 2{,}500 MPC episodes as expert data. When start, goal and obstacles are all random, injecting MPC data ($\rho \in \{0.25, 0.5, 0.75\}$) reaches 80\% success with 2.7--4.5$\times$ fewer environment steps than plain SAC. It also raises the success rate of the best checkpoint on 10{,}000 unseen layouts from 96.4\% to 98.2--98.6\% and lowers the collision rate from 2.4\% to 1.0--1.6\%. With a fixed start and goal, the best injected policy reaches 99.6\% success, close to the 99.95\% of the MPC expert, and reaches the goal in 44 steps instead of 69, without any online optimization. A sweep over $\rho$ shows that a large ratio speeds up early learning but can make the critic diverge late in training, so a moderate injection ratio is the safer choice.
+\end{abstract}
+
+
+
+
+\section{Introduction}
+\label{sec:intro}
+
+Reinforcement learning (RL) is an appealing way to build controllers for robot navigation. The agent learns behavior directly from interaction, without an explicit model of the environment, and the resulting policy reacts to a new situation with a single network evaluation~\cite{sutton2018rl}. Model-free RL, however, is notoriously sample-inefficient. In navigation with obstacles, the agent must discover through trial and error that it has to go \emph{around} an obstacle rather than straight toward the goal. Early in training, most of its experience consists of collisions and aimless motion that carry little information about how to succeed. Even after millions of interactions, the learned policy can still collide in a small but non-negligible fraction of situations.
+
+Model predictive control (MPC) takes the opposite approach. It uses a mathematical model of the system to predict future states and, at every control step, solves a finite-horizon optimization problem that respects the dynamics and constraints~\cite{rawlings2024mpc}. For a robot with known dynamics, MPC produces goal-directed, collision-free trajectories reliably and without any training. This reliability has a price: MPC must solve an optimization problem online at every step, its quality depends on the accuracy of the model, and obstacle avoidance makes the problem nonconvex, which in practice calls for additional planning heuristics.
+
+These complementary strengths suggest using the model-based controller to \emph{teach} the learning agent instead of running it at deployment. \emph{MPC-Injection}~\cite{xing2026mpcinjection} does exactly this: transitions generated by an MPC controller are added to the replay buffer of an off-policy RL algorithm, so the agent learns from the controller's successful behavior as well as its own. Because the MPC data serves only as training experience, the deployed policy keeps the low run-time cost of a neural network while benefiting from the controller's knowledge during learning.
+
+\textbf{Goals.} In this project we investigate MPC-Injection for sample-efficient RL in a 2-D robot navigation task with obstacles. Using Soft Actor-Critic (SAC)~\cite{haarnoja2018sac} as the base algorithm, we ask three questions:
+\begin{enumerate}
+    \item Does injecting MPC-generated experience improve the \emph{sample efficiency} of SAC, i.e., reduce the number of environment interactions needed to reach a given success rate?
+    \item Does it improve the \emph{final navigation performance}, measured by success rate, collision rate, and the number of steps needed to reach the goal?
+    \item How does the \emph{injection ratio} $\rho$, the fraction of each training minibatch drawn from MPC data, affect learning, and does too much guidance harm it?
+\end{enumerate}
+
+\textbf{Contributions.} Our main contributions are:
+\begin{itemize}
+    \item A 2-D double-integrator navigation environment with randomly generated layouts of circular obstacles, in which at least one obstacle always blocks the straight path to the goal, together with an MPC expert that solves 99.9\% of these layouts.
+    \item An implementation of MPC-Injection in SAC, in which a fraction $\rho$ of every minibatch is sampled from a fixed dataset of MPC transitions while the SAC algorithm itself is unchanged.
+    \item A systematic comparison of $\rho \in \{0, 0.25, 0.5, 0.75\}$ in two settings (fixed start and goal with random obstacles, and fully random start, goal and obstacles), evaluated on 10{,}000 unseen layouts per policy and compared directly with the MPC expert.
+\end{itemize}
+We find that MPC-Injection reaches 80\% success with 2.7--4.5$\times$ fewer environment steps when start and goal are random, raises the success rate of the best checkpoint to within 0.4--1.7 percentage points of the MPC expert, and yields a policy that can reach the goal in fewer steps than the expert. A large injection ratio, however, makes late training less stable.
+
+The rest of this paper is organized as follows. Section~\ref{sec:related} reviews related work. Section~\ref{sec:method} describes the environment, the MPC expert, and the MPC-Injection training procedure. Section~\ref{sec:results} presents the experimental results, and Section~\ref{sec:conclusion} concludes. Section~\ref{sec:contrib} describes each author's contribution.
+
+
+\section{Related Work}
+\label{sec:related}
+
+\textbf{RL for navigation.} Deep RL has been used to learn collision avoidance directly from simulated interaction, for example for multiple robots that do not communicate~\cite{chen2017cadrl}. Moving the computation from run time to training makes these policies cheap to execute, but it requires many samples and gives no guarantee of avoiding collisions. SAC~\cite{haarnoja2018sac,haarnoja2018sacapps} is a common choice for continuous control because it is off-policy and explores through entropy regularization.
+
+\textbf{Prior data in off-policy RL.} An off-policy algorithm can learn from transitions collected by any behavior policy, so demonstrations can be placed directly in the replay buffer. Vecerik et al.~\cite{vecerik2017ddpgfd} do this for DDPG and set the sampling ratio through prioritized replay. Nair et al.~\cite{nair2018overcoming} keep a separate demonstration buffer and add a behavior-cloning loss. RLPD~\cite{ball2023rlpd} shows that a standard off-policy algorithm can use offline data without pre-training or imitation losses if each minibatch is drawn half from online and half from offline data, together with design choices that keep the critic from diverging. Our minibatch construction is the same idea with a variable ratio $\rho$.
+
+\textbf{Model-based controllers as teachers.} MPC-guided policy search~\cite{zhang2016mpcgps} uses MPC to generate training data for a neural-network policy, which then avoids obstacles without solving an optimization problem at test time. MPC-Injection~\cite{xing2026mpcinjection} uses the controller only as a data source: offline MPC transitions enter the replay buffer of SAC or TD3, with no change to the reward or the losses. Its authors study locomotion and ask \emph{which} behavior is learned. They find that a 25\% ratio most reliably leads to the controller's gait, whereas ratios of 50\% and above fail to produce regular gaits.
+
+Our work differs in two ways. First, we study sample efficiency and success in obstacle avoidance rather than gait selection. Second, we keep the MPC data in a separate buffer and fix its share of every minibatch, whereas~\cite{xing2026mpcinjection} samples uniformly from one shared buffer, so that the ratio holds only in expectation.
+
+
+\section{Problem Formulation and Methodology}
+\label{sec:method}
+
+\subsection{Navigation task}
+\label{sec:task}
+
+\textbf{Dynamics.} The robot is a disk of radius 0.1 moving in a $10\times10$ arena. Its state $\bm{z}_t = [\bm{p}_t^\top, \bm{v}_t^\top]^\top \in \RR^4$ contains position and velocity, and it follows a double integrator discretized exactly with time step $\Delta t = 0.1$\,s:
+\begin{equation}
+\label{eq:dynamics}
+\bm{z}_{t+1} = \underbrace{\begin{bmatrix} I & \Delta t\, I \\ 0 & I \end{bmatrix}}_{A} \bm{z}_t + \underbrace{\begin{bmatrix} \tfrac{1}{2}\Delta t^2 I \\ \Delta t\, I \end{bmatrix}}_{B} \bm{u}_t, \quad \bm{u}_t = a_{\max}\bm{a}_t.
+\end{equation}
+The action $\bm{a}_t \in [-1,1]^2$ is a normalized acceleration with $a_{\max} = 2$. After each step, every velocity component is clipped to $[-3, 3]$.
+
+\textbf{Observation.} The agent receives an 18-dimensional vector: the normalized position and velocity, the vector to the goal $\bm{g}$, and for each of the four obstacles its radius and the vector to its center. Obstacles are sorted by distance to their surface, nearest first, so the observation does not depend on the order in which they were generated.
+
+\textbf{Reward.} With $d_t = \lVert \bm{g} - \bm{p}_t \rVert$, the reward is
+\begin{equation}
+\label{eq:reward}
+r_t = (d_t - d_{t+1}) + 10\,\mathbb{I}_{\mathrm{goal}} - 10\,\mathbb{I}_{\mathrm{collision}} - 0.01.
+\end{equation}
+The first term rewards progress, and the last is a small time penalty. An episode terminates when the robot comes within 0.3 of the goal, hits an obstacle, or leaves the arena, which also counts as a collision. It is truncated after 300 steps. Collisions are checked along the whole segment travelled in a step, so a fast robot cannot jump through an obstacle.
+
+\textbf{Layouts.} Each episode has four circular obstacles with radii between 0.5 and 1.2, placed by rejection sampling. Gaps between obstacles, and between obstacles and walls, are at least 0.6. The free space therefore stays connected and every layout is solvable. At least one obstacle must block the straight line from start to goal. We study two settings:
+\begin{itemize}
+    \item \emph{Fixed endpoints}: start $(1,1)$ and goal $(9,9)$, with random obstacles.
+    \item \emph{Random endpoints}: start, goal and obstacles are all random, with start and goal at least 6 apart.
+\end{itemize}
+
+\subsection{MPC expert}
+\label{sec:mpc}
+
+Avoiding obstacles inside the MPC would make its optimization problem nonconvex. We instead split the problem into a geometric planner, which handles the obstacles, and a convex tracking MPC, which handles the dynamics and limits.
+
+\textbf{Planner.} At the start of an episode we build a visibility graph~\cite{lozanoperez1979}. Its nodes are the start, the goal, and 24 points on a circle around each obstacle. Two nodes are connected if the segment between them stays at least a margin $m$ away from every obstacle. Dijkstra's algorithm returns the shortest path, which we resample every 0.2 units. We use $m = 0.5$ and retry with 0.35 and 0.25 if no path exists.
+
+\textbf{Tracking MPC.} At every step, the reference $\bm{z}^{\mathrm{ref}}$ is a waypoint about 1 unit ahead on the path with zero velocity. The MPC solves
+\begin{equation}
+\label{eq:mpc}
+\begin{aligned}
+\min_{\bm{z},\bm{u}} \quad & \tfrac{1}{2}\sum_{k=0}^{N} \lVert \bm{z}_k - \bm{z}^{\mathrm{ref}} \rVert_Q^2 + \tfrac{1}{2}\sum_{k=0}^{N-1} \lVert \bm{u}_k \rVert_R^2 \\
+\mathrm{s.t.} \quad & \bm{z}_{k+1} = A\bm{z}_k + B\bm{u}_k, \quad \bm{z}_0 = \bm{z}_t, \\
+& \bm{z}_{\min} \le \bm{z}_k \le \bm{z}_{\max}, \quad \lvert \bm{u}_k \rvert \le a_{\max},
+\end{aligned}
+\end{equation}
+with horizon $N = 10$ (1\,s), $Q = \mathrm{diag}(10, 10, 1, 1)$ and $R = 0.1\,I$. The state bounds are the arena and velocity limits. Only the first input is applied before the problem is solved again. This quadratic program has 64 variables, 44 equality constraints and 120 inequality constraints. We solve it with our own primal-dual interior-point method, following~\cite{mattingley2012cvxgen}. The MPC uses the same $A$ and $B$ as the simulator, so there is no model mismatch.
+
+\textbf{Dataset.} We ran the expert on 2{,}500 random layouts per setting and stored every executed transition $(\bm{s}, \bm{a}, r, \bm{s}', \mathrm{done})$ in the same format as the agent's own experience. With fixed endpoints the expert solved all 2{,}500 layouts (171{,}347 transitions). With random endpoints it solved 2{,}498 (124{,}713 transitions), and we kept the two collisions.
+
+\subsection{Soft Actor-Critic}
+\label{sec:sac}
+
+SAC~\cite{haarnoja2018sac} maximizes the expected return plus the policy entropy, weighted by a temperature $\alpha$. Two critics $Q_{\theta_1}, Q_{\theta_2}$ are regressed onto the soft Bellman target
+\begin{equation}
+\label{eq:target}
+y = r + \gamma (1 - \mathrm{done}) \Big[ \min_{i=1,2} Q_{\bar\theta_i}(\bm{s}', \bm{a}') - \alpha \log \pi_\phi(\bm{a}' | \bm{s}') \Big],
+\end{equation}
+where $\bm{a}' \sim \pi_\phi(\cdot|\bm{s}')$ and $\bar\theta_i$ are slowly updated copies of the critic weights. Truncated episodes are not marked as done, so their last state still bootstraps. The policy is a Gaussian squashed by $\tanh$ and minimizes
+\begin{equation}
+\label{eq:actor}
+J(\phi) = \mathbb{E}_{\bm{s} \sim \mathcal{B},\, \bm{a} \sim \pi_\phi} \Big[ \alpha \log \pi_\phi(\bm{a}|\bm{s}) - \min_{i=1,2} Q_{\theta_i}(\bm{s}, \bm{a}) \Big],
+\end{equation}
+where $\mathcal{B}$ is the minibatch. The temperature is tuned automatically toward a target entropy of $-2$~\cite{haarnoja2018sacapps}.
+
+\subsection{MPC-Injection}
+\label{sec:injection}
+
+We keep two buffers: the agent's replay buffer $\mathcal{D}_{\mathrm{RL}}$ and the fixed MPC dataset $\mathcal{D}_{\mathrm{MPC}}$. Every minibatch of size $B = 256$ is
+\begin{equation}
+\label{eq:batch}
+\mathcal{B} = \mathcal{B}_{\mathrm{RL}} \cup \mathcal{B}_{\mathrm{MPC}}, \quad |\mathcal{B}_{\mathrm{MPC}}| = \rho B, \quad |\mathcal{B}_{\mathrm{RL}}| = (1-\rho) B,
+\end{equation}
+with both parts drawn uniformly from their buffers. Setting $\rho = 0$ recovers plain SAC. The ratio stays constant throughout training.
+
+Nothing else changes. In particular, there is no imitation loss: the policy is never told to copy the MPC action. The MPC data acts through the critic, which sees from the first update which states and actions lead around obstacles to the goal. This is valid because the target \cref{eq:target} takes $\bm{a}'$ from the current policy, not from whichever controller generated the transition. The MPC is not used at deployment.
+
+\subsection{Training and evaluation protocol}
+\label{sec:protocol}
+
+We trained one policy for each $\rho \in \{0, 0.25, 0.5, 0.75\}$ in each setting, for 5 million environment steps with one update per step. All runs share the same hyperparameters (\cref{tab:hyper}) and random seed. To make this many updates practical, we run replay sampling, the SAC update and action selection as compiled GPU graphs. Each run then took between 39 and 110 minutes on one RTX~4070, with several runs sharing the GPU.
+
+\textbf{Sample efficiency} is the number of environment steps until the stochastic policy first succeeds in at least 80\% of 10 evaluation episodes, run every 5{,}000 steps. Because 10 episodes give a noisy estimate, we also report when the success rate over the last 200 training episodes first reaches 80\%, 90\% and 95\%.
+
+\textbf{Checkpoint selection.} Every 5{,}000 steps, the deterministic policy is scored on 500 validation layouts. The five best checkpoints are then ranked on 2{,}000 other layouts, and the winner is called \emph{best}. We also report the \emph{final} checkpoint at 5 million steps, which involves no selection. The fixed-endpoint run with $\rho = 0$ is an exception: it was trained before this procedure existed, and its best checkpoint was selected on only 11 episodes.
+
+\textbf{Final evaluation.} Deterministic policies are compared on 10{,}000 new layouts, which are the same for every policy and were not used for training or selection. The MPC, which is much slower, runs on the first 2{,}000. We report 95\% Wilson intervals and compare policies on identical layouts with an exact McNemar test.
+
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Sample efficiency}
+\label{sec:efficiency}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/curves.pdf}
+  \caption{Success rate over the last 200 training episodes. The dotted line is the success rate of the MPC expert on held-out layouts.}
+  \label{fig:curves}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Sample efficiency and stability. Columns 2--5: thousands of environment steps until a success rate is first reached, in evaluation (10 episodes) or over the last 200 training episodes. Last column: lowest 200-episode training success after 2 million steps.}
+\label{tab:efficiency}
+\begin{tabular}{lrrrrr}
+    \toprule
+    & Eval. & \multicolumn{3}{c}{Training} & Lowest \\
+    \cmidrule(lr){3-5}
+    $\rho$ & 80\% & 80\% & 90\% & 95\% & after 2M \\
+    \midrule
+    \multicolumn{6}{l}{\emph{Random endpoints}} \\
+    0    & 1360 & 1596 & 1822 & 2043 & 84.5\% \\
+    0.25 &  510 &  676 &  853 &  998 & 86.5\% \\
+    0.5  &  465 &  580 &  615 &  749 & \textbf{88.5\%} \\
+    0.75 & \textbf{300} & \textbf{339} & \textbf{431} & \textbf{739} & 2.0\% \\
+    \midrule
+    \multicolumn{6}{l}{\emph{Fixed endpoints}} \\
+    0    & 275 & 259 & 372 & 415 & 77.5\% \\
+    0.25 & 125 & 150 & 205 & 268 & \textbf{86.5\%} \\
+    0.5  & \textbf{110} & 151 & 171 & 215 & 34.0\% \\
+    0.75 & \textbf{110} & \textbf{132} & \textbf{165} & \textbf{193} & 0.0\% \\
+    \bottomrule
+\end{tabular}
+\end{table}
+
+\Cref{fig:curves} shows the learning curves and \cref{tab:efficiency} the steps needed to reach each success level. MPC-Injection learns faster in both settings. With random endpoints, plain SAC needs 1.36 million steps to reach 80\% evaluation success, and the injected runs need 300{,}000 to 510{,}000, a reduction of 2.7--4.5$\times$. The less noisy training measure agrees, with a reduction of 2.4--4.7$\times$ at the same level. Early learning is faster for larger $\rho$. With fixed endpoints the task is easier and the gain is smaller, at 2.2--2.5$\times$.
+
+These counts exclude the steps used to collect the MPC data. If those are added, the gain with random endpoints falls to 2.1--3.2$\times$. With fixed endpoints it disappears: 110{,}000 training steps plus 171{,}347 MPC steps is about the 275{,}000 that plain SAC needs. Injection is therefore most useful when the task is hard, when expert data already exists, or when one dataset serves many training runs. We did not test whether a smaller dataset would be enough.
+
+\subsection{Final navigation performance}
+\label{sec:performance}
+
+\begin{table*}[t]
+\centering
+\caption{Deterministic policies on 10{,}000 unseen layouts (MPC: 2{,}000). Success and collision rates are in \%; steps are averaged over successful episodes. The 95\% interval on success is at most $\pm0.4$ points for best checkpoints and $\pm0.7$ points for final checkpoints. Bold marks the best learned policy in each column.}
+\label{tab:performance}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{l rrr rrr rrr rrr}
+    \toprule
+    & \multicolumn{6}{c}{Random endpoints} & \multicolumn{6}{c}{Fixed endpoints} \\
+    \cmidrule(lr){2-7}\cmidrule(lr){8-13}
+    & \multicolumn{3}{c}{Best checkpoint} & \multicolumn{3}{c}{Final checkpoint} & \multicolumn{3}{c}{Best checkpoint} & \multicolumn{3}{c}{Final checkpoint} \\
+    \cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}\cmidrule(lr){11-13}
+    Controller & Succ. & Coll. & Steps & Succ. & Coll. & Steps & Succ. & Coll. & Steps & Succ. & Coll. & Steps \\
+    \midrule
+    SAC, $\rho=0$    & 96.39 & 2.41 & \textbf{42.7} & 94.83 & 3.65 & \textbf{42.7} & 96.57$^\dagger$ & 3.22$^\dagger$ & \textbf{42.1}$^\dagger$ & 98.61 & 1.20 & 41.6 \\
+    SAC, $\rho=0.25$ & 98.18 & 1.56 & 48.1 & 93.71 & 4.63 & 44.4 & 99.31 & 0.66 & 48.7 & 96.49 & 3.16 & 42.0 \\
+    SAC, $\rho=0.5$  & 98.37 & \textbf{0.95} & 52.9 & \textbf{97.29} & 2.18 & 48.0 & 99.17 & 0.57 & 43.3 & 96.46 & 3.51 & \textbf{41.2} \\
+    SAC, $\rho=0.75$ & \textbf{98.60} & 1.18 & 48.7 & 84.79 & \textbf{1.95} & 52.9 & \textbf{99.55} & \textbf{0.39} & 44.3 & \textbf{98.97} & \textbf{1.00} & 43.6 \\
+    \midrule
+    MPC expert       & 99.85 & 0.15 & 50.1 & 99.85 & 0.15 & 50.1 & 99.95 & 0.05 & 68.7 & 99.95 & 0.05 & 68.7 \\
+    \bottomrule
+    \multicolumn{13}{l}{\footnotesize $^\dagger$Selected on only 11 episodes (\cref{sec:protocol}); the final checkpoint is the fairer baseline here.}
+\end{tabular}
+\end{table*}
+
+\Cref{tab:performance} gives the results on unseen layouts.
+
+\textbf{Random endpoints.} Injection raises the success rate of the best checkpoint from 96.4\% to 98.2--98.6\% and reduces collisions from 2.4\% to 1.0--1.6\%. All three improvements over $\rho = 0$ are significant across layouts ($p < 10^{-15}$). The three injected policies are close to each other, and all remain below the 99.9\% of the MPC.
+
+\textbf{Fixed endpoints.} The best injected checkpoints reach 99.2--99.6\%. Against the final $\rho = 0$ checkpoint, which is the stronger baseline at 98.6\%, the improvement is still significant ($p < 10^{-3}$) but at most one percentage point. Plain SAC already solves this setting well.
+
+\textbf{Final checkpoints} are less favorable to injection. With random endpoints only $\rho = 0.5$ beats plain SAC, and with fixed endpoints only $\rho = 0.75$ does. The final policy depends strongly on when training happens to stop, so selecting a checkpoint on validation layouts matters more for the injected runs.
+
+\textbf{Speed and computation.} With fixed endpoints, the learned policies reach the goal in 41--49 steps, compared with 69 for the MPC. The MPC tracks a waypoint only 1 unit ahead with zero target velocity, which keeps it slow. The learned policies are not bound by this reference and optimize the reward directly. With random endpoints, the injected policies take 48--53 steps, closer to the 50 of the MPC than to the 43 of plain SAC, which suggests that they inherit some of the expert's caution. On a single CPU thread, our MPC needs 62\,ms per step on average and the policy network 0.03\,ms. Our solver is not optimized for speed, so this ratio would shrink with a compiled solver.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/layouts.pdf}
+  \caption{Example layouts with random endpoints (square: start, circle: goal, cross: collision), using the best checkpoints. (a, b) The first two test layouts. (c, d) Layouts chosen to show failures: in (c) plain SAC collides, and in (d) the $\rho = 0.5$ policy collides.}
+  \label{fig:layouts}
+\end{figure*}
+
+\Cref{fig:layouts} shows typical trajectories. In (a) the learned policies choose a different side of the obstacle than the MPC, so they do not simply copy it. The failures in (c) and (d) occur when a policy passes close to an obstacle at speed. The MPC avoids them by keeping a margin, taking a longer route in (d).
+
+\subsection{Effect of the injection ratio}
+\label{sec:ratio}
+
+Larger ratios speed up early learning but make late training less stable. With $\rho = 0.75$, the success rate over 200 training episodes falls to 2\% with random endpoints and to 0\% with fixed endpoints, long after the policy had exceeded 95\% (\cref{fig:curves,tab:efficiency}). The policy recovers from these collapses, but recovery can take several hundred thousand steps. The run with random endpoints also ends during a smaller drop, which explains its final success of only 84.8\%. At $\rho = 0.5$ we see such drops only with fixed endpoints. At $\rho = 0.25$ there are none after 2 million steps.
+
+The training logs point to the critic. In the largest collapse with random endpoints, near 3.13 million steps, the average Q-value rises from 10.8 to 38.5 and the critic loss grows by a factor of about 100. An episode can earn at most about 24 in this task (10 for the goal plus at most the arena diagonal in progress), so these values are impossible and the critic has diverged. The collapse with fixed endpoints near 2.03 million steps shows the same pattern, with Q rising from 12 to 19.
+
+A likely explanation is that only 64 of 256 samples come from the agent's own experience at $\rho = 0.75$. The critic is then rarely corrected where the current policy acts but the MPC never does, and the policy moves toward actions whose value is overestimated. This agrees with RLPD, which needs additional critic regularization when mixing in offline data~\cite{ball2023rlpd}, and with the finding in~\cite{xing2026mpcinjection} that high ratios train the actor on states it cannot reach by itself. We did not test this explanation directly.
+
+Overall, $\rho = 0.5$ is the best compromise with random endpoints: it has the best final checkpoint, no collapse, and nearly the best selected checkpoint. If checkpoints can be validated, $\rho = 0.75$ learns fastest and gives the highest selected success rate in both settings.
+
+\subsection{Limitations}
+\label{sec:limitations}
+
+Each configuration was trained with a single random seed. The intervals and tests above cover variation between layouts, not between training runs, so differences between the three injected ratios should not be over-interpreted. The large gain in sample efficiency with random endpoints appears at all three ratios, which makes it the more reliable result. In addition, the MPC had a perfect model and full knowledge of static obstacles. We have not tested model mismatch, sensor noise or moving obstacles.
+
+
+\section{Conclusion and Future Work}
+\label{sec:conclusion}
+
+We studied MPC-Injection for 2-D robot navigation, replacing a fixed fraction $\rho$ of every SAC minibatch with transitions from an MPC expert. We can now answer our three questions. First, injection improves sample efficiency: with random start, goal and obstacles, 80\% success is reached with 2.7--4.5$\times$ fewer environment steps, or 2.1--3.2$\times$ fewer if the MPC data is counted. Second, it improves the best policy, raising success from 96.4\% to as much as 98.6\% and reducing collisions by up to 60\%. The policy is still slightly less reliable than the MPC but needs no online optimization. Third, more guidance is not always better: a high ratio gives the fastest start, but the critic can diverge late in training.
+
+The most important next step is to repeat the experiments with several seeds. The instability suggests two changes: reducing $\rho$ during training, so that the MPC guides early learning and the agent's own data dominates later, and regularizing the critic as in RLPD. It would also be useful to vary the size of the MPC dataset and to give the MPC an inaccurate model, to see how good the expert must be for injection to help.
+
+
+\section{Individual Contributions}
+\label{sec:contrib}
+
+% TODO (both authors): confirm this section. It was drafted from the git history.
+\textbf{Casey Shi} set up the project repository and developed the MPC expert: the quadratic-program formulation, the interior-point solver (adapted from optimal control coursework), the visibility-graph waypoint planner, and the first evaluation of the controller on random layouts.
+
+\textbf{Antony Goldenberg} developed the navigation environment, the SAC agent with MPC-Injection, and the GPU training pipeline. Antony also refined the waypoint tracking of the MPC, generated the MPC datasets, and ran the training and comparison experiments.
+
+Both authors defined the project and wrote the report.
+
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\appendix
+
+\section{Hyperparameters}
+\label{sec:hyper}
+
+\Cref{tab:hyper} lists the settings shared by all training runs.
+
+\begin{table}[h]
+\centering
+\caption{Training hyperparameters.}
+\label{tab:hyper}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{ll}
+    \toprule
+    Parameter & Value \\
+    \midrule
+    Actor and critic networks & $2\times256$ units, ReLU \\
+    Optimizer, learning rate & Adam, $3\times10^{-4}$ \\
+    Discount $\gamma$ & 0.99 \\
+    Target update rate & 0.005 \\
+    Initial temperature $\alpha$ & 1.0 (tuned automatically) \\
+    Target entropy & $-2$ \\
+    Minibatch size $B$ & 256 \\
+    Replay buffer size & $10^6$ transitions \\
+    Random initial steps & 5{,}000 \\
+    Environment steps & $5\times10^6$ \\
+    Updates per step & 1 \\
+    Random seed & 0 \\
+    \bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}
